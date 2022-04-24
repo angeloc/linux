@@ -170,6 +170,10 @@ static int tdi_in_host_mode (struct ehci_hcd *ehci)
 {
 	u32		tmp;
 
+	/* Not for the Faraday controllers */
+	if (ehci->fotg210 || ehci->fusbh200)
+		return 1;
+
 	tmp = ehci_readl(ehci, &ehci->regs->usbmode);
 	return (tmp & 3) == USBMODE_CM_HC;
 }
@@ -212,6 +216,10 @@ static int ehci_halt (struct ehci_hcd *ehci)
 static void tdi_reset (struct ehci_hcd *ehci)
 {
 	u32		tmp;
+
+	/* Not for the Faraday controllers */
+	if (ehci->fotg210 || ehci->fusbh200)
+		return;
 
 	tmp = ehci_readl(ehci, &ehci->regs->usbmode);
 	tmp |= USBMODE_CM_HC;
@@ -813,7 +821,6 @@ restart:
 				continue;
 			pstatus = ehci_readl(ehci,
 					ehci_get_port_status_reg(ehci, i));
-
 			if (pstatus & PORT_OWNER)
 				continue;
 			if (!(test_bit(i, &ehci->suspended_ports) &&
