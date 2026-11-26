@@ -156,8 +156,13 @@ static int fs35nd01g_s1y2_ecc_get_status(struct spinand_device *spinand,
 					 u8 status)
 {
 	switch (status & STATUS_ECC_MASK) {
+	/*
+	 * The number of bitflips is not known. Reporting 3 on every
+	 * read reaches the bitflip threshold of the MTD layer, and UBI
+	 * then scrubs every block it reads.
+	 */
 	case FS35ND01G_S1Y2_STATUS_ECC_0_3_BITFLIPS:
-		return 3;
+		return 0;
 	/*
 	 * The datasheet says *successful* with 4 bits flipped.
 	 * nandbiterrs always complains that the read reported
