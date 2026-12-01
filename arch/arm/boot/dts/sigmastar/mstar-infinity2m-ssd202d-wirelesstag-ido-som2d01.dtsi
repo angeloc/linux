@@ -26,3 +26,13 @@
 	regulator-min-microvolt = <1500000>;
 	regulator-max-microvolt = <1500000>;
 };
+
+/*
+&usbphy2 {
+	status = "okay";
+};
+
+&uhc2 {
+	status = "okay";
+};
+*/
