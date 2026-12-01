@@ -42,3 +42,4 @@ obj-$(CONFIG_DA8XX_MSTPRI)	+= da8xx-mstpri.o
 
 # MHI
 obj-y				+= mhi/
+obj-$(CONFIG_MSTAR_RIU)		+= mstar-riu.o
