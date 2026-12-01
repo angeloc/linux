@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config PINCTRL_MSTAR
+	bool
+	select GENERIC_PINMUX_FUNCTIONS
+	select GENERIC_PINCTRL_GROUPS
+	select GENERIC_PINCONF
