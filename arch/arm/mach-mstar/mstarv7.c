@@ -11,7 +11,10 @@
 #include <asm/mach/map.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
+#include <linux/of_platform.h>
 #include <linux/io.h>
+
+#include "mstar.h"
 
 /*
  * In the u-boot code the area these registers are in is
@@ -154,12 +157,16 @@ static void __init mstarv7_init(void)
 {
 	struct device_node *np;
 
+	of_platform_default_populate(NULL, NULL, NULL);
+
 	np = of_find_compatible_node(NULL, NULL, "mstar,l3bridge");
 	l3bridge = of_iomap(np, 0);
 	if (l3bridge)
 		soc_mb = mstarv7_mb;
 	else
 		pr_warn("Failed to install memory barrier, DMA will be broken!\n");
+
+	msc313_pm_init();
 }
 
 DT_MACHINE_START(MSTARV7_DT, "MStar/Sigmastar Armv7 (Device Tree)")
