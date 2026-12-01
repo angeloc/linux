@@ -140,9 +140,18 @@ struct msc313_pm_gpio {
 	const struct msc313_pm_gpio_data *info;
 };
 
+/* The interrupt bits of a line are in the register of its pin */
+static void __iomem *msc313_pm_gpio_irq_reg(struct irq_data *data)
+{
+	struct gpio_chip *gc = irq_data_get_irq_chip_data(data);
+	struct msc313_pm_gpio *priv = gpiochip_get_data(gc);
+
+	return priv->base + priv->info->offsets[irqd_to_hwirq(data)];
+}
+
 static void msc313_pm_gpio_irq_eoi(struct irq_data *data)
 {
-	void __iomem *addr = data->chip_data;
+	void __iomem *addr = msc313_pm_gpio_irq_reg(data);
 	u16 reg = readw_relaxed(addr);
 
 	reg |= BIT_IRQ_CLEAR;
@@ -152,19 +161,24 @@ static void msc313_pm_gpio_irq_eoi(struct irq_data *data)
 
 static void msc313_pm_gpio_irq_mask(struct irq_data *data)
 {
-	void __iomem *addr = data->chip_data;
+	struct gpio_chip *gc = irq_data_get_irq_chip_data(data);
+	void __iomem *addr = msc313_pm_gpio_irq_reg(data);
 	u16 reg = readw_relaxed(addr);
 
 	reg |= BIT_IRQ_MASK;
 	writew_relaxed(reg, addr);
 	irq_chip_mask_parent(data);
+	gpiochip_disable_irq(gc, irqd_to_hwirq(data));
 };
 
 static void msc313_pm_gpio_irq_unmask(struct irq_data *data)
 {
-	void __iomem *addr = data->chip_data;
-	u16 reg = readw_relaxed(addr);
+	struct gpio_chip *gc = irq_data_get_irq_chip_data(data);
+	void __iomem *addr = msc313_pm_gpio_irq_reg(data);
+	u16 reg;
 
+	gpiochip_enable_irq(gc, irqd_to_hwirq(data));
+	reg = readw_relaxed(addr);
 	reg &= ~BIT_IRQ_MASK;
 	writew_relaxed(reg, addr);
 	irq_chip_unmask_parent(data);
@@ -172,7 +186,7 @@ static void msc313_pm_gpio_irq_unmask(struct irq_data *data)
 
 static int msc313_pm_gpio_irq_set_type(struct irq_data *data, unsigned int flow_type)
 {
-	void __iomem *addr = data->chip_data;
+	void __iomem *addr = msc313_pm_gpio_irq_reg(data);
 	u16 reg = readw_relaxed(addr);
 
 	if (flow_type)
@@ -184,12 +198,14 @@ static int msc313_pm_gpio_irq_set_type(struct irq_data *data, unsigned int flow_
 	return 0;
 }
 
-static struct irq_chip msc313_pm_gpio_irqchip = {
+static const struct irq_chip msc313_pm_gpio_irqchip = {
 	.name = "PM-GPIO",
 	.irq_eoi = msc313_pm_gpio_irq_eoi,
 	.irq_mask = msc313_pm_gpio_irq_mask,
 	.irq_unmask = msc313_pm_gpio_irq_unmask,
 	.irq_set_type = msc313_pm_gpio_irq_set_type,
+	.flags = IRQCHIP_IMMUTABLE,
+	GPIOCHIP_IRQ_RESOURCE_HELPERS,
 };
 
 static int msc313e_pm_gpio_set(struct gpio_chip *chip, unsigned offset, int value)
@@ -358,7 +374,7 @@ static int msc313_pm_gpio_probe(struct platform_device *pdev)
 	gpiochip->names = priv->info->names;
 
 	gpioirqchip = &gpiochip->irq;
-	gpioirqchip->chip = &msc313_pm_gpio_irqchip;
+	gpio_irq_chip_set_chip(gpioirqchip, &msc313_pm_gpio_irqchip);
 	gpioirqchip->fwnode = of_fwnode_handle(pdev->dev.of_node);
 	gpioirqchip->parent_domain = parent_domain;
 	gpioirqchip->child_to_parent_hwirq = msc313e_pm_gpio_child_to_parent_hwirq;
