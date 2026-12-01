@@ -5,11 +5,13 @@ menuconfig ARCH_MSTARV7
 	select ARM_GIC
 	select ARM_HEAVY_MB
 	select HAVE_ARM_ARCH_TIMER
+	select MFD_SYSCON
 	select MSC313E_TIMER
 	select MST_IRQ
 	select MSTAR_MSC313_MPLL
 	select MSC313_PM_INTC
 	select PINCTRL_MSTAR
+	select REGMAP_MMIO
 	select MSTAR_RIU
 	help
 	  Support for newer MStar/Sigmastar SoC families that are

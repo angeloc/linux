@@ -13,6 +13,9 @@
 #include <linux/of_address.h>
 #include <linux/of_platform.h>
 #include <linux/io.h>
+#include <linux/irqchip.h>
+#include <linux/mfd/syscon.h>
+#include <linux/regmap.h>
 
 #include "mstar.h"
 
@@ -153,6 +156,71 @@ static const struct smp_operations __initdata mstarv7_smp_ops = {
 };
 #endif
 
+/*
+ * The registers of the pmsleep area are 16 bits wide and the interrupt
+ * controllers of the area access them with raw spinlocks held. The regmap
+ * the syscon code creates by default fits neither, so register one before
+ * the first user, which is the wakeup interrupt controller.
+ */
+static const struct regmap_config mstarv7_pmsleep_regmap_config __initconst = {
+	.name = "pmsleep",
+	.reg_bits = 32,
+	.val_bits = 16,
+	.reg_stride = 4,
+	.use_raw_spinlock = true,
+};
+
+static void __init mstarv7_pmsleep_init(void)
+{
+	struct regmap_config config = mstarv7_pmsleep_regmap_config;
+	struct device_node *np;
+	struct regmap *regmap;
+	struct resource res;
+	void __iomem *base;
+	int ret;
+
+	np = of_find_compatible_node(NULL, NULL, "mstar,msc313-pmsleep");
+	if (!np)
+		return;
+
+	ret = of_address_to_resource(np, 0, &res);
+	if (ret)
+		goto out;
+
+	base = of_iomap(np, 0);
+	if (!base) {
+		ret = -ENOMEM;
+		goto out;
+	}
+
+	config.max_register = resource_size(&res) - config.reg_stride;
+	regmap = regmap_init_mmio(NULL, base, &config);
+	if (IS_ERR(regmap)) {
+		ret = PTR_ERR(regmap);
+		iounmap(base);
+		goto out;
+	}
+
+	ret = of_syscon_register_regmap(np, regmap);
+	if (ret) {
+		regmap_exit(regmap);
+		iounmap(base);
+		goto out;
+	}
+
+	/* The syscon code keeps the node */
+	return;
+out:
+	pr_warn("Failed to register the pmsleep regmap: %d\n", ret);
+	of_node_put(np);
+}
+
+static void __init mstarv7_init_irq(void)
+{
+	mstarv7_pmsleep_init();
+	irqchip_init();
+}
+
 static void __init mstarv7_init(void)
 {
 	struct device_node *np;
@@ -171,6 +239,7 @@ static void __init mstarv7_init(void)
 
 DT_MACHINE_START(MSTARV7_DT, "MStar/Sigmastar Armv7 (Device Tree)")
 	.dt_compat	= mstarv7_board_dt_compat,
+	.init_irq	= mstarv7_init_irq,
 	.init_machine	= mstarv7_init,
 	.smp		= smp_ops(mstarv7_smp_ops),
 MACHINE_END
