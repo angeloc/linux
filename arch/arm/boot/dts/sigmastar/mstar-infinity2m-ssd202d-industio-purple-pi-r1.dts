@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/*
+ * Industio Purple Pi R1 (IDO-SBC2D06)
+ *
+ * Same hardware description as the IDO-SBC2D06-V1B. The SPI NAND
+ * partitions and the kernel command line come from U-Boot.
+ */
+
+/dts-v1/;
+#include "mstar-infinity2m-ssd202d-wirelesstag-ido-sbc2d06-v1b-22w.dts"
+
+/delete-node/ &ubi;
+
+/ {
+	model = "Industio Purple Pi R1";
+	compatible = "industio,purple-pi-r1", "mstar,infinity2m";
+};
