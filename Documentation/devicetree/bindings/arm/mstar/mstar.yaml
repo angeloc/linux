@@ -25,6 +25,7 @@ properties:
           - enum:
               - 100ask,dongshanpione # 100ask DongShanPiOne
               - honestar,ssd201htv2 # Honestar SSD201_HT_V2 devkit
+              - industio,purple-pi-r1 # Industio Purple Pi R1
               - m5stack,unitv2 # M5Stack UnitV2
               - miyoo,miyoo-mini # Miyoo Mini
               - wirelesstag,ido-som2d01 # Wireless Tag IDO-SOM2D01
