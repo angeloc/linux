@@ -4,6 +4,8 @@
  * Author: Daniel Palmer <daniel@thingy.jp>
  */
 
+#include <dt-bindings/clock/sstar,ssd20xd-clkgen.h>
+
 #include "mstar-infinity.dtsi"
 
 &cpu0_opp_table {
@@ -35,5 +37,21 @@
 	smpctrl: smpctrl@204000 {
 		reg = <0x204000 0x200>;
 		status = "disabled";
+	};
+
+	clkgen: clock-controller@207000 {
+		compatible = "sstar,ssd20xd-clkgen";
+		reg = <0x207000 0x200>;
+		clocks = <&xtal_div2>,
+			 <&mpll MSTAR_MSC313_MPLL_DIV2>,
+			 <&mpll MSTAR_MSC313_MPLL_DIV3>,
+			 <&mpll MSTAR_MSC313_MPLL_DIV4>,
+			 <&mpll MSTAR_MSC313_MPLL_DIV5>,
+			 <&mpll MSTAR_MSC313_MPLL_DIV6>,
+			 <&mpll MSTAR_MSC313_MPLL_DIV7>,
+			 <&mpll MSTAR_MSC313_MPLL_DIV10>;
+		clock-names = "xtal", "mpll-432", "mpll-288", "mpll-216",
+			      "mpll-172", "mpll-144", "mpll-123", "mpll-86";
+		#clock-cells = <1>;
 	};
 };
