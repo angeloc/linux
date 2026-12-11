@@ -55,3 +55,12 @@
 		#clock-cells = <1>;
 	};
 };
+
+&pm_uart {
+	/delete-property/ clock-frequency;
+	clocks = <&clkgen SSD20XD_CLK_UART0>;
+};
+
+&uart1 {
+	clocks = <&clkgen SSD20XD_CLK_UART1>;
+};
