@@ -38,7 +38,7 @@
 #include <linux/spinlock.h>
 #include <linux/time.h>
 
-#define SUN8I_PWM_MAX_NPWM		6
+#define SUN8I_PWM_MAX_NPWM		8
 #define SUN8I_PWM_MAX_NPAIRS		(SUN8I_PWM_MAX_NPWM / 2)
 
 /* PWMCC Pairs Clock Configuration Registers */
@@ -50,6 +50,11 @@
 #define SUN8I_PWM_PCCR_BYPASS_BIT(chan)	((chan) % 2 + 5)
 #define SUN8I_PWM_PCCR_DIV_M_SHIFT	0
 #define SUN8I_PWM_PCCR_DIV_M_WIDTH	4
+
+/* PWM Clock Gating Register, only on variants with per-channel gates */
+#define SUN8I_PWM_PCGR			0x40
+#define SUN8I_PWM_PCGR_GATE(chan)	BIT(chan)
+#define SUN8I_PWM_PCGR_BYPASS(chan)	BIT((chan) + 16)
 
 /* PWM Enable Register */
 #define SUN8I_PWM_PER(sc)		((sc)->data.per)
@@ -109,6 +114,10 @@
  *                           |   |      |
  *                           +-->| Gate |----> SUN8I_PWM_bypass_clock_y
  *                               |______|
+ *
+ * On the D1 and T113-S3 the pair has no gate. Each channel has its own
+ * gate instead, in front of /div_k and of the bypass, in the PCGR register.
+ * The source of the mux is APB0 instead of APB1.
  *
  * NB: when the bypass is set, all the PWM logic is bypassed.
  * So, the duty cycle and polarity can't be modified (we just have a clock).
@@ -170,12 +179,15 @@ struct sun8i_pwm_channel {
  * @per: offset of the enable register
  * @pdzcr: offset of the dead-zone register of the first pair
  * @pcr: offset of the control register of the first channel
+ * @has_pcgr: each channel has its gate and bypass bits in PCGR, and the
+ *	pairs have no gate
  */
 struct sun8i_pwm_data {
 	unsigned int npwm;
 	unsigned int per;
 	unsigned int pdzcr;
 	unsigned int pcr;
+	bool has_pcgr;
 };
 
 struct sun8i_pwm_chip {
@@ -234,12 +246,18 @@ static inline void sun8i_pwm_writel(struct sun8i_pwm_chip *sun8i_chip,
 static unsigned long sun8i_pwm_bypass_reg(struct sun8i_pwm_chip *sun8i_chip,
 					  unsigned int idx)
 {
+	if (sun8i_chip->data.has_pcgr)
+		return SUN8I_PWM_PCGR;
+
 	return SUN8I_PWM_PCCR(SUN8I_PWM_PAIR_IDX(idx));
 }
 
 static u32 sun8i_pwm_bypass_mask(struct sun8i_pwm_chip *sun8i_chip,
 				 unsigned int idx)
 {
+	if (sun8i_chip->data.has_pcgr)
+		return SUN8I_PWM_PCGR_BYPASS(idx);
+
 	return BIT(SUN8I_PWM_PCCR_BYPASS_BIT(idx));
 }
 
@@ -262,8 +280,34 @@ static bool sun8i_pwm_gate_is_open_locked(struct sun8i_pwm_chip *sun8i_chip,
 
 	lockdep_assert_held(&sun8i_chip->lock);
 
+	if (sun8i_chip->data.has_pcgr)
+		return sun8i_pwm_readl(sun8i_chip, SUN8I_PWM_PCGR) &
+		       SUN8I_PWM_PCGR_GATE(idx);
+
 	return sun8i_pwm_readl(sun8i_chip, SUN8I_PWM_PCCR(pair)) &
 	       SUN8I_PWM_PCCR_GATE;
+}
+
+/*
+ * Open or close the gate of a channel. Only for per-channel gates: a pair
+ * gate is part of the pair clock, and CCF drives it.
+ */
+static void sun8i_pwm_set_gate_locked(struct sun8i_pwm_chip *sun8i_chip,
+				      unsigned int idx, bool open)
+{
+	u32 val;
+
+	lockdep_assert_held(&sun8i_chip->lock);
+
+	if (!sun8i_chip->data.has_pcgr)
+		return;
+
+	val = sun8i_pwm_readl(sun8i_chip, SUN8I_PWM_PCGR);
+	if (open)
+		val |= SUN8I_PWM_PCGR_GATE(idx);
+	else
+		val &= ~SUN8I_PWM_PCGR_GATE(idx);
+	sun8i_pwm_writel(sun8i_chip, val, SUN8I_PWM_PCGR);
 }
 
 static void sun8i_pwm_set_bypass_locked(struct sun8i_pwm_chip *sun8i_chip,
@@ -433,6 +477,7 @@ static int sun8i_pwm_bypass_enable(struct clk_hw *hw)
 	if (chan->mode != SUN8I_PWM_MODE_CLK)
 		return -EBUSY;
 
+	sun8i_pwm_set_gate_locked(sun8i_chip, chan->index, true);
 	per = sun8i_pwm_readl(sun8i_chip, SUN8I_PWM_PER(sun8i_chip));
 	if (!sun8i_pwm_bypass_is_set_locked(sun8i_chip, chan->index) ||
 	    !(per & SUN8I_PWM_ENABLE(chan->index))) {
@@ -455,6 +500,7 @@ static void sun8i_pwm_bypass_disable(struct clk_hw *hw)
 
 	sun8i_pwm_set_enabled_locked(sun8i_chip, chan->index, false);
 	sun8i_pwm_set_bypass_locked(sun8i_chip, chan->index, false);
+	sun8i_pwm_set_gate_locked(sun8i_chip, chan->index, false);
 }
 
 static int sun8i_pwm_bypass_is_enabled(struct clk_hw *hw)
@@ -530,6 +576,9 @@ static int sun8i_pwm_request(struct pwm_chip *chip, struct pwm_device *pwm)
 		goto err_put_clock;
 	}
 
+	scoped_guard(spinlock_irqsave, &sun8i_chip->lock)
+		sun8i_pwm_set_gate_locked(sun8i_chip, idx, true);
+
 	return 0;
 
 err_put_clock:
@@ -553,6 +602,7 @@ static void sun8i_pwm_free(struct pwm_chip *chip, struct pwm_device *pwm)
 
 		sun8i_pwm_set_enabled_locked(sun8i_chip, pwm->hwpwm, false);
 		sun8i_pwm_set_bypass_locked(sun8i_chip, pwm->hwpwm, false);
+		sun8i_pwm_set_gate_locked(sun8i_chip, pwm->hwpwm, false);
 	}
 
 	sun8i_pwm_put_rate(sun8i_chip, pwm->hwpwm);
@@ -1208,6 +1258,7 @@ static int sun8i_pwm_register_pair_clocks(struct device *dev,
 		{ .index = 0 },
 		{ .index = 1 },
 	};
+	bool has_pair_gate = !sun8i_chip->data.has_pcgr;
 
 	for (unsigned int i = 0; i < sun8i_chip->data.npwm / 2; i++) {
 		struct sun8i_pwm_pair *pair = &sun8i_chip->pairs[i];
@@ -1241,7 +1292,8 @@ static int sun8i_pwm_register_pair_clocks(struct device *dev,
 								ARRAY_SIZE(parent_data),
 			&pair->mux.hw, &clk_mux_ops,
 			&pair->divider.hw, &clk_divider_ops,
-			&pair->gate_hw, &sun8i_pwm_pair_gate_ops, 0);
+			has_pair_gate ? &pair->gate_hw : NULL,
+			has_pair_gate ? &sun8i_pwm_pair_gate_ops : NULL, 0);
 		if (IS_ERR(pair->hw))
 			return dev_err_probe(dev, PTR_ERR(pair->hw),
 					     "Failed to register pair %u clock\n", i);
@@ -1385,6 +1437,14 @@ static int sun8i_pwm_probe(struct platform_device *pdev)
 	return 0;
 }
 
+static const struct sun8i_pwm_data sun20i_d1_pwm_data = {
+	.npwm = 8,
+	.per = 0x80,
+	.pdzcr = 0x60,
+	.pcr = 0x100,
+	.has_pcgr = true,
+};
+
 static const struct sun8i_pwm_data sun50i_h616_pwm_data = {
 	.npwm = 6,
 	.per = 0x40,
@@ -1394,6 +1454,9 @@ static const struct sun8i_pwm_data sun50i_h616_pwm_data = {
 
 static const struct of_device_id sun8i_pwm_dt_ids[] = {
 	{
+		.compatible = "allwinner,sun20i-d1-pwm",
+		.data = &sun20i_d1_pwm_data,
+	}, {
 		.compatible = "allwinner,sun50i-h616-pwm",
 		.data = &sun50i_h616_pwm_data,
 	}, {
