@@ -42,6 +42,7 @@ properties:
       - items:
           - const: allwinner,sun50i-h5-pwm
           - const: allwinner,sun5i-a13-pwm
+      - const: allwinner,sun20i-d1-pwm
       - const: allwinner,sun50i-h6-pwm
       - const: allwinner,sun50i-h616-pwm
 
@@ -71,6 +72,7 @@ allOf:
         compatible:
           contains:
             enum:
+              - allwinner,sun20i-d1-pwm
               - allwinner,sun50i-h6-pwm
               - allwinner,sun50i-h616-pwm
 
@@ -97,7 +99,9 @@ allOf:
       properties:
         compatible:
           contains:
-            const: allwinner,sun50i-h616-pwm
+            enum:
+              - allwinner,sun20i-d1-pwm
+              - allwinner,sun50i-h616-pwm
 
     then:
       properties:
